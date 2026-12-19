@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-labelledby="svg-title">
+  <title id="svg-title">一只鹈鹕正在骑自行车</title>
+
+  <defs>
+    <linearGradient id="grad-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9fd6f4"/>
+      <stop offset="1" stop-color="#eaf8ff"/>
+    </linearGradient>
+    <linearGradient id="grad-grass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7cc24f"/>
+      <stop offset="1" stop-color="#54a238"/>
+    </linearGradient>
+    <radialGradient id="grad-sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe98c"/>
+      <stop offset="1" stop-color="#ffcd3c"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 天空 -->
+  <rect id="sky" x="0" y="0" width="800" height="540" fill="url(#grad-sky)"/>
+
+  <!-- 太阳 -->
+  <g id="sun">
+    <g id="sun-rays" stroke="#ffce4f" stroke-width="7" stroke-linecap="round">
+      <line x1="164" y1="95" x2="182" y2="95"/>
+      <line x1="148" y1="57" x2="161" y2="44"/>
+      <line x1="110" y1="41" x2="110" y2="23"/>
+      <line x1="72" y1="57" x2="59" y2="44"/>
+      <line x1="56" y1="95" x2="38" y2="95"/>
+      <line x1="72" y1="133" x2="59" y2="146"/>
+      <line x1="110" y1="149" x2="110" y2="167"/>
+      <line x1="148" y1="133" x2="161" y2="146"/>
+      <animateTransform attributeName="transform" type="rotate" from="0 110 95" to="360 110 95" dur="60s" repeatCount="indefinite"/>
+    </g>
+    <circle id="sun-core" cx="110" cy="95" r="44" fill="url(#grad-sun)"/>
+  </g>
+
+  <!-- 云朵 -->
+  <g id="clouds" fill="#ffffff">
+    <g id="cloud-1" opacity="0.95">
+      <ellipse cx="640" cy="90" rx="46" ry="24"/>
+      <ellipse cx="600" cy="98" rx="34" ry="18"/>
+      <ellipse cx="682" cy="98" rx="36" ry="18"/>
+      <animateTransform attributeName="transform" type="translate" values="0 0; 26 4; 0 0" keyTimes="0;0.5;1" dur="12s" repeatCount="indefinite"/>
+    </g>
+    <g id="cloud-2" opacity="0.9">
+      <ellipse cx="300" cy="72" rx="40" ry="22"/>
+      <ellipse cx="268" cy="79" rx="28" ry="16"/>
+      <ellipse cx="334" cy="79" rx="30" ry="16"/>
+      <animateTransform attributeName="transform" type="translate" values="0 0; -22 3; 0 0" keyTimes="0;0.5;1" dur="15s" repeatCount="indefinite"/>
+    </g>
+    <g id="cloud-3" opacity="0.85">
+      <ellipse cx="735" cy="188" rx="30" ry="16"/>
+      <ellipse cx="712" cy="194" rx="20" ry="12"/>
+      <ellipse cx="758" cy="194" rx="22" ry="12"/>
+    </g>
+  </g>
+
+  <!-- 远山丘 -->
+  <path id="hill-left" d="M0,540 C120,498 240,498 360,540 Z" fill="#9ed46a"/>
+  <path id="hill-right" d="M430,540 C560,504 700,504 800,540 Z" fill="#a8d977"/>
+
+  <!-- 草地 -->
+  <g id="ground">
+    <rect id="grass" x="0" y="540" width="800" height="60" fill="url(#grad-grass)"/>
+    <g id="grass-tufts" stroke="#3e8a2c" stroke-width="3" stroke-linecap="round" fill="none">
+      <path d="M158,552 C156,542 155,536 157,529 M165,552 C165,543 167,537 171,531 M151,552 C149,545 147,540 145,535"/>
+      <path d="M598,556 C596,546 595,540 597,533 M605,556 C605,547 607,541 611,535 M591,556 C589,549 587,544 585,539"/>
+      <path d="M332,590 C330,580 329,574 331,567 M339,590 C339,581 341,575 345,569 M325,590 C323,583 321,578 319,573"/>
+    </g>
+    <g id="flowers">
+      <circle cx="120" cy="572" r="5.5" fill="#ffffff"/><circle cx="120" cy="572" r="2.6" fill="#ffcf3f"/>
+      <circle cx="215" cy="588" r="5" fill="#ffd7e8"/><circle cx="215" cy="588" r="2.4" fill="#ff9ec7"/>
+      <circle cx="480" cy="578" r="5.5" fill="#ffffff"/><circle cx="480" cy="578" r="2.6" fill="#ffcf3f"/>
+      <circle cx="645" cy="590" r="5" fill="#ffd7e8"/><circle cx="645" cy="590" r="2.4" fill="#ff9ec7"/>
+      <circle cx="735" cy="568" r="5.5" fill="#ffffff"/><circle cx="735" cy="568" r="2.6" fill="#ffcf3f"/>
+    </g>
+  </g>
+
+  <!-- 速度线 + 投影 -->
+  <g id="motion-lines" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.55">
+    <line x1="96" y1="420" x2="140" y2="420"/>
+    <line x1="108" y1="448" x2="150" y2="448"/>
+  </g>
+  <ellipse id="shadow" cx="400" cy="547" rx="218" ry="11" fill="#2f5d1c" opacity="0.22"/>
+
+  <!-- 自行车 -->
+  <g id="bicycle">
+    <g id="wheel-rear">
+      <circle cx="245" cy="462" r="78" fill="none" stroke="#2e3a43" stroke-width="11"/>
+      <circle cx="245" cy="462" r="68" fill="none" stroke="#94a7b4" stroke-width="3"/>
+      <g id="spokes-rear" stroke="#7b8b98" stroke-width="3">
+        <line x1="245" y1="394" x2="245" y2="530"/>
+        <line x1="177" y1="462" x2="313" y2="462"/>
+        <line x1="197" y1="414" x2="293" y2="510"/>
+        <line x1="197" y1="510" x2="293" y2="414"/>
+        <animateTransform attributeName="transform" type="rotate" from="0 245 462" to="360 245 462" dur="2s" repeatCount="indefinite"/>
+      </g>
+      <circle cx="245" cy="462" r="9" fill="#33424f"/>
+    </g>
+    <g id="wheel-front">
+      <circle cx="555" cy="462" r="78" fill="none" stroke="#2e3a43" stroke-width="11"/>
+      <circle cx="555" cy="462" r="68" fill="none" stroke="#94a7b4" stroke-width="3"/>
+      <g id="spokes-front" stroke="#7b8b98" stroke-width="3">
+        <line x1="555" y1="394" x2="555" y2="530"/>
+        <line x1="487" y1="462" x2="623" y2="462"/>
+        <line x1="507" y1="414" x2="603" y2="510"/>
+        <line x1="507" y1="510" x2="603" y2="414"/>
+        <animateTransform attributeName="transform" type="rotate" from="0 555 462" to="360 555 462" dur="2s" repeatCount="indefinite"/>
+      </g>
+      <circle cx="555" cy="462" r="9" fill="#33424f"/>
+    </g>
+
+    <g id="frame" stroke="#37474f" stroke-linecap="round" fill="none">
+      <line id="chainstay" x1="245" y1="462" x2="395" y2="462" stroke-width="10"/>
+      <line id="seatstay" x1="245" y1="462" x2="352" y2="308" stroke-width="8"/>
+      <line id="seat-tube" x1="395" y1="462" x2="352" y2="308" stroke-width="10"/>
+      <line id="top-tube" x1="352" y1="308" x2="520" y2="296" stroke-width="9"/>
+      <line id="down-tube" x1="395" y1="462" x2="532" y2="332" stroke-width="10"/>
+      <line id="head-tube" x1="520" y1="296" x2="536" y2="336" stroke-width="12"/>
+      <line id="fork" x1="536" y1="336" x2="555" y2="462" stroke-width="8"/>
+      <line id="seat-post" x1="352" y1="308" x2="348" y2="286" stroke-width="7"/>
+      <line id="stem" x1="520" y1="296" x2="527" y2="272" stroke-width="8"/>
+    </g>
+
+    <g id="drivetrain">
+      <circle cx="245" cy="462" r="10" fill="none" stroke="#4a5560" stroke-width="4"/>
+      <circle cx="395" cy="462" r="20" fill="none" stroke="#4a5560" stroke-width="5"/>
+      <line x1="245" y1="452" x2="395" y2="442" stroke="#4a5560" stroke-width="3"/>
+      <line x1="245" y1="472" x2="395" y2="482" stroke="#4a5560" stroke-width="3"/>
+      <line id="crank-front" x1="395" y1="462" x2="422" y2="490" stroke="#33424f" stroke-width="9" stroke-linecap="round"/>
+      <line id="crank-back" x1="395" y1="462" x2="368" y2="434" stroke="#33424f" stroke-width="9" stroke-linecap="round"/>
+      <rect id="pedal-front" x="404" y="486" width="38" height="9" rx="4" fill="#263238"/>
+      <rect id="pedal-back" x="348" y="428" width="38" height="9" rx="4" fill="#263238"/>
+    </g>
+
+    <line id="saddle" x1="316" y1="283" x2="380" y2="279" stroke="#4a3b2f" stroke-width="13" stroke-linecap="round"/>
+    <g id="handlebar">
+      <path d="M527,272 C534,258 550,254 561,264" fill="none" stroke="#263238" stroke-width="9" stroke-linecap="round"/>
+      <circle cx="561" cy="264" r="5.5" fill="#e08a2a"/>
+    </g>
+  </g>
+
+  <!-- 鹈鹕 -->
+  <g id="pelican">
+    <g id="leg-back">
+      <path d="M330,238 C340,320 356,382 370,430" fill="none" stroke="#f09a3e" stroke-width="11" stroke-linecap="round"/>
+      <path id="foot-back" d="M352,432 L392,432 L372,414 Z" fill="#f09a3e"/>
+    </g>
+    <path id="tail" d="M248,196 L198,182 L240,214 L202,222 L248,246 Z" fill="#efe9dc" stroke="#d8d0bd" stroke-width="3" stroke-linejoin="round"/>
+    <ellipse id="body" cx="332" cy="192" rx="92" ry="64" fill="#faf8f2" stroke="#d8d0bd" stroke-width="3.5"/>
+    <g id="wing">
+      <path d="M354,144 C296,128 248,162 242,216 C238,244 250,262 264,266 C304,258 340,224 354,144 Z" fill="#e7e1d2" stroke="#cfc7b4" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M262,256 C288,238 310,212 322,182" fill="none" stroke="#cfc7b4" stroke-width="2.5"/>
+      <path d="M250,224 C276,208 300,184 312,156" fill="none" stroke="#cfc7b4" stroke-width="2.5"/>
+    </g>
+    <g id="neck">
+      <path d="M388,166 C430,148 456,150 484,104" fill="none" stroke="#d8d0bd" stroke-width="42" stroke-linecap="round"/>
+      <path d="M388,166 C430,148 456,150 484,104" fill="none" stroke="#faf8f2" stroke-width="34" stroke-linecap="round"/>
+    </g>
+    <g id="head">
+      <circle cx="494" cy="98" r="34" fill="#faf8f2" stroke="#d8d0bd" stroke-width="3.5"/>
+      <g id="crest" stroke="#cfc7b4" stroke-width="3.5" stroke-linecap="round" fill="none">
+        <path d="M472,71 C462,58 450,52 438,56"/>
+        <path d="M480,66 C476,50 468,42 456,39"/>
+        <path d="M488,64 C488,48 484,38 475,32"/>
+      </g>
+      <path id="beak-upper" d="M516,78 C580,82 640,102 664,126 C666,132 662,138 654,136 C610,120 552,106 512,102 Z" fill="#f08c2e" stroke="#d97b1f" stroke-width="2.5" stroke-linejoin="round"/>
+      <path id="beak-pouch" d="M514,102 C560,110 610,124 656,136 C648,172 600,196 552,190 C520,186 504,150 514,102 Z" fill="#f7a03c" stroke="#e08a2a" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle id="eye" cx="486" cy="86" r="5" fill="#33322f"/>
+      <circle cx="484" cy="84" r="1.6" fill="#ffffff"/>
+    </g>
+    <g id="leg-front">
+      <path d="M362,240 C375,330 402,412 424,486" fill="none" stroke="#f09a3e" stroke-width="11" stroke-linecap="round"/>
+      <path id="foot-front" d="M406,490 L448,490 L426,470 Z" fill="#f09a3e"/>
+    </g>
+  </g>
+</svg>
