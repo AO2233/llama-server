@@ -82,7 +82,7 @@ class Family:
 # ---------------------------------------------------------------- Muse Glimmer 1.5 30B（AtomicChat 破甲版）
 
 ATOMIC = ("AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF", "bf8fdd74c85fb5203b6e015733f1a7621be8ac7d")
-GGML_ORG = ("ggml-org/Muse-Glimmer-1.5-30B-GGUF", "4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa")
+UNSLOTH = ("unsloth/Muse-Glimmer-1.5-30B-GGUF", "2f2d818a542e31d00203291df69713c8fbbf11bf")
 MUSE = Family(
     title="Muse Glimmer 1.5 30B 破甲（AtomicChat）",
     dir="Muse-Glimmer-1.5-30B",
@@ -99,11 +99,12 @@ MUSE = Family(
     # 视觉编码器没动，和 unsloth / ggml-org 的 BF16 投影是同一个文件（sha256 相同）
     mmproj=File("mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf", *ATOMIC, 3852786720,
                 "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057"),
-    # Meta 的 DFlash-2 草稿模型（约 2.8B，5 层，一次最多草拟 15 个 token），读主模型第 1/13/25/37/49 层的隐状态。
+    # Meta 的 DFlash-2 草稿模型（约 2.8B，5 层，一次最多草拟 15 个 token），读主模型第 2/14/26/38/50 层的隐状态（GGUF 的 dflash.target_layers）。
     # 破甲改了这些隐状态，接受率可能略低于原版（mrfakename / alesha-pro 的说法）。
     spec_type="draft-dflash",
-    drafter=File("dflash-Muse-Glimmer-1.5-30B-Q4_0.gguf", *GGML_ORG, 1573620736,
-                 "ade49be1cfe1eb9c697431ebd0c86533529207ce19bebc8b98d1ecabe755611a", "DFlash-2 Q4_0"),
+    # unsloth 实测接受率：Q4_K_M 24.1%、Q8_0 24.5%、BF16 24.4%
+    drafter=File("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", *UNSLOTH, 1883987232,
+                 "06617fd223cfaaa9ced6eb06d926a63e28b91f3ddfe9601de39933203f0e4be9", "DFlash-2 Q4_K_M（unsloth）"),
     # GGUF 头：5 层全是 2048 窗口的滑窗，8 个 KV 头 × 128 维，所以草稿 KV 不随上下文增长
     draft_kv_elems=5 * 2 * 8 * 128,
     draft_window=2048,

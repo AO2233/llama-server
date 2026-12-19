@@ -70,7 +70,8 @@ Linux 驱动没有 sysmem fallback，显存不够时分配直接失败、llama-s
   备选：OpenUncensored（评测最好，只有 BF16）、satellitedown（改动最轻，没有 3 bit）。
 - IQ4_XS：KL 0.032，和 Q4_K_M 一样，但小 1.6 GB，进显卡 13.5 GiB，5080 放得下。
 - IQ3_S：3 bit 里最好（KL 0.063，Q3_K_M 是 0.077）。
-- 草稿模型 Q4_0：各精度接受率都约 24%，取最小。
+- 草稿模型用 unsloth 的 Q4_K_M：各精度接受率都约 24%，unsloth 实测过的版本里最小。
+- 破甲权重是 AtomicChat 用自己的 imatrix 量化的，不是基于 unsloth；视觉投影和 unsloth 的是同一个文件。
 - `--spec-type draft-dflash`：按草稿模型自动选 DFlash / DFlash-2。
 
 ### 双卡（3090 在 USB4 扩展坞 + 5080）
