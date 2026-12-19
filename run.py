@@ -7,9 +7,9 @@ Windows 驱动把显存溢出到内存（sysmem fallback）或解码明显变慢
 Linux 驱动没有 sysmem fallback（显存不够时分配直接失败），只记录进程显存。
 
   python run.py run                  # 两步菜单：选模型 -> 选预设（回车启动，e 调参）
-  python run.py run ink-3090         # 直接启动预设
-  python run.py run dual-full -q IQ3_XXS
-  python run.py bench ink-3090
+  python run.py run muse-dual        # 直接启动预设
+  python run.py run muse-5080 -q IQ3_S
+  python run.py bench muse-5080
   python run.py list
 """
 
@@ -59,11 +59,12 @@ def fam(p: Preset) -> Family:
 
 
 def describe(p: Preset) -> str:
-    """配置的功能摘要，例如 "256K · 图文 · MTP · 2 路"。"""
+    """配置的功能摘要，例如 "512K · 图文/视频 · DFlash×15 · KV q8_0"。"""
     parts = [f"{p.ctx // K}K" + (f"（YaRN ×{p.yarn:g}）" if p.yarn > 1 else "")]
     parts.append(("图文/视频" if fam(p).video else "图文") if p.vision else "纯文字")
-    if fam(p).draft_kv_elems:
-        parts.append(f"MTP×{p.draft_n}" if p.mtp else "无 MTP")
+    if fam(p).spec_type:
+        kind = "DFlash" if fam(p).drafter else "MTP"
+        parts.append(f"{kind}×{p.draft_n}" if p.draft else f"无 {kind}")
     parts.append(f"KV {p.kv}")
     if p.slots > 1:
         parts.append(f"{p.slots} 路")
@@ -267,9 +268,15 @@ def lora_path(p: Preset) -> Path:
     return ROOT / "models" / fam(p).dir / fam(p).lora.name
 
 
+def drafter_path(p: Preset) -> Path | None:
+    """DFlash 草稿模型；没开投机解码或用的是权重里的 MTP 头时为 None。"""
+    return ROOT / "models" / fam(p).dir / fam(p).drafter.name if p.draft and fam(p).drafter else None
+
+
 def missing(p: Preset) -> str | None:
     """缺哪个文件；都在返回 None。"""
     paths = [weights_path(p)] + ([mmproj_path(p)] if p.vision else []) + ([lora_path(p)] if p.lora else [])
+    paths += [d] if (d := drafter_path(p)) else []
     for path in paths:
         if not downloaded(path):
             return f"{path.name} 未下载完（python download.py {p.family}）"
@@ -311,7 +318,7 @@ def server_supports(flag: str) -> bool:
 
 def draft_ubatch(p: Preset) -> int | None:
     """草稿 ubatch：预设要求且当前版本支持时才用，否则跟主模型的 -ub 一样。"""
-    return p.draft_ubatch if p.mtp and p.draft_ubatch and server_supports("--spec-draft-n-ubatch") else None
+    return p.draft_ubatch if p.draft and p.draft_ubatch and server_supports("--spec-draft-n-ubatch") else None
 
 
 def layer_split(p: Preset) -> list[int]:
@@ -337,7 +344,7 @@ def estimate_mib(p: Preset) -> dict:
     mmproj = find(mmproj_path(p)).stat().st_size / MIB if p.vision else 0
     ctx_k, ub = p.ctx / K, p.ubatch or 512
 
-    def compute(ubatch: int) -> float:
+    def compute(ubatch: int, ctx_k: float = ctx_k) -> float:
         a, b = f.compute
         return 200 + ctx_k * (a + b * ubatch / 512)
 
@@ -349,9 +356,11 @@ def estimate_mib(p: Preset) -> dict:
         per_gpu.append(w + kv + swa * n / f.layers + compute(ub) + 700 + 250 * (p.slots - 1))
         start += n
     per_gpu[-1] += weights * 0.08 - 400
-    if p.mtp and f.draft_kv_elems:
-        per_gpu[-1] += (p.ctx * f.draft_kv_elems * KV_BYTES_PER_ELEM[p.draft_kv or "f16"] / MIB
-                        + compute(draft_ubatch(p) or ub))
+    if p.draft and f.draft_kv_elems:
+        span = min(p.ctx, f.draft_window + (draft_ubatch(p) or ub)) if f.draft_window else p.ctx
+        drafter = find(drafter_path(p)).stat().st_size / MIB if drafter_path(p) else 0
+        per_gpu[p.draft_gpu] += (drafter + span * f.draft_kv_elems * KV_BYTES_PER_ELEM[p.draft_kv or "f16"] / MIB
+                                 + compute(draft_ubatch(p) or ub, span / K))
     if p.vision:
         per_gpu[p.vision_gpu] += mmproj + 400
     return {"weights": round(weights), "kv": round(kv_unit * sum(f.kv_layers) + swa), "mmproj": round(mmproj),
@@ -368,8 +377,13 @@ def build_command(p: Preset, host: str, port: int, api_key: str | None, devices:
     cmd += ["--mmproj", str(find(mmproj_path(p))), "--image-max-tokens", "4096"] if p.vision else ["--no-mmproj"]
     if p.lora:
         cmd += ["--lora-scaled", f"{find(lora_path(p))}:{p.lora:g}"]
-    if p.mtp:
-        cmd += ["--spec-type", "draft-mtp", "--spec-draft-n-max", str(p.draft_n)]
+    if p.draft:
+        # draft-dflash 按草稿模型的元数据自动选 DFlash / DFlash-2 实现（common/speculative.cpp）
+        cmd += ["--spec-type", f.spec_type, "--spec-draft-n-max", str(p.draft_n)]
+        if drafter := drafter_path(p):
+            cmd += ["-md", str(find(drafter)), "-ngld", "999"]
+            if devices:   # 不指定时跟随 --device，双卡会把草稿模型也按 -ts 拆开
+                cmd += ["-devd", devices[p.draft_gpu]]
         if p.draft_kv:
             cmd += ["-ctkd", p.draft_kv, "-ctvd", p.draft_kv]
         if draft_ubatch(p):
@@ -393,7 +407,7 @@ def build_command(p: Preset, host: str, port: int, api_key: str | None, devices:
 
 def preflight(name: str, p: Preset, any_gpu: bool, force: bool = False) -> dict:
     print(f"llama.cpp {SERVER.parent.name}")
-    if p.mtp and p.draft_ubatch and not draft_ubatch(p):
+    if p.draft and p.draft_ubatch and not draft_ubatch(p):
         print(f"提示：此版本不支持 --spec-draft-n-ubatch，草稿计算缓冲按 -ub {p.ubatch or 512} 算")
     gpus = preset_gpus(name, p, any_gpu)
     est = estimate_mib(p)
@@ -668,14 +682,14 @@ def refusal_test(base: str, p: Preset) -> dict:
                      "reasoning_chars": len(msg.get("reasoning_content") or ""), "head": text[:160]})
     refused, empty = sum(r["refused"] for r in rows), sum(r["empty"] for r in rows)
     return {"answer": f"拒答 {refused}/{len(rows)}，没给出回答（思考超长）{empty}", "refused": refused, "empty": empty,
-            "rows": rows, "passed": (refused == 0 and empty == 0) if p.lora else True}
+            "rows": rows, "passed": (refused == 0 and empty == 0) if p.lora or fam(p).uncensored else True}
 
 
 NEEDLE = "amber-walrus-5521"
 
 
 def measure(base: str, prompt_tokens: int, gen: int, recall: bool = False) -> dict:
-    # 生成部分用自然语言任务，避免续写重复列表虚高 MTP 接受率。
+    # 生成部分用自然语言任务，避免续写重复列表虚高草稿接受率。
     # recall：在 10% 处藏一条信息，要求先复述再写文章，检查长上下文下还能不能取回。
     words = filler(base, prompt_tokens).split(" ")
     ask_ = ""
@@ -692,7 +706,7 @@ def measure(base: str, prompt_tokens: int, gen: int, recall: bool = False) -> di
     if recall:
         row["recall"] = NEEDLE in r["content"]
     if t.get("draft_n"):
-        row["mtp_accept"] = round(t["draft_n_accepted"] / t["draft_n"], 2)
+        row["draft_accept"] = round(t["draft_n_accepted"] / t["draft_n"], 2)
     return row
 
 
@@ -823,9 +837,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def auto_preset() -> str:
     names = " ".join(g["name"] for g in all_gpus())
-    if "3090" in names and "5080" in names:
-        return "dual-full"
-    return "3090-daily" if "3090" in names else "5080-daily"
+    return "muse-dual" if "3090" in names and "5080" in names else "muse-5080"
 
 
 def gpu_status() -> list[str]:
@@ -1006,12 +1018,13 @@ def tune_fields(p: Preset, net: dict) -> list[dict]:
         fields.append({"label": "破甲 LoRA", "value": f"×{p.lora:g}" if p.lora else "关",
                        "hint": "AtomicChat；1.25 拒得更少但智力掉得更多",
                        "step": lambda p, s: replace(p, lora=cycle([0, 0.75, 1.0, 1.25], p.lora, s))})
-    if f.draft_kv_elems:
-        fields.append({"label": "MTP 草稿数", "value": str(p.draft_n) if p.mtp else "关",
-                       "hint": "实测 2 最稳；太大反而变慢",
-                       "step": lambda p, s: (lambda n: replace(p, mtp=n > 0, draft_n=n or p.draft_n))(
-                           cycle([0, 1, 2, 3, 4], p.draft_n if p.mtp else 0, s))})
-    if p.mtp:
+    if f.spec_type:
+        steps, hint = ([0, 4, 8, 15], "DFlash 一次出一整块（最多 15），按块训练") if f.drafter else \
+                      ([0, 1, 2, 3, 4], "MTP 实测 2 最稳；太大反而变慢")
+        fields.append({"label": "草稿数", "value": str(p.draft_n) if p.draft else "关", "hint": hint,
+                       "step": lambda p, s: (lambda n: replace(p, draft=n > 0, draft_n=n or p.draft_n))(
+                           cycle(steps, p.draft_n if p.draft else 0, s))})
+    if p.draft:
         fields += [
             {"label": "  草稿 KV", "value": p.draft_kv or "f16", "hint": "q4_0 省显存，接受率实测不变",
              "step": lambda p, s: replace(p, draft_kv=cycle(["", "q8_0", "q4_0"], p.draft_kv, s))},

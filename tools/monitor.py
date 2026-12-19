@@ -556,7 +556,8 @@ def chips(s: State) -> Text:
     if f.get("-ctk") or f.get("--cache-type-k"):
         items.append(chip(f.get("-ctk") or f["--cache-type-k"], MUTED))
     if f.get("--spec-type"):
-        items.append(chip(f"MTP ×{f.get('--spec-draft-n-max', '?')}", MAGENTA))
+        kind = "DFlash" if "dflash" in f["--spec-type"] else "MTP" if "mtp" in f["--spec-type"] else f["--spec-type"]
+        items.append(chip(f"{kind} ×{f.get('--spec-draft-n-max', '?')}", MAGENTA))
     mods = p.get("modalities", {})
     for k in ("vision", "video", "audio"):
         if mods.get(k):

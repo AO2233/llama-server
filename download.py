@@ -2,8 +2,8 @@
 装了 aria2c 就用它（8 连接），否则用内置的单连接下载。
 
   python download.py                 # 全部
-  python download.py ink             # 一个模型的全部文件（qwen / ink）
-  python download.py ink:NVFP4 ink:mmproj
+  python download.py muse            # 一个模型的全部文件
+  python download.py muse:IQ4_XS muse:mmproj muse:drafter
   python download.py --verify        # 只校验已有文件
 """
 from __future__ import annotations
@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parent
 def all_files() -> dict[str, tuple[Path, File]]:
     out = {}
     for key, f in FAMILIES.items():
-        for name, file in [*f.quants.items(), ("mmproj", f.mmproj), *([("lora", f.lora)] if f.lora else [])]:
+        extra = [(k, v) for k, v in (("lora", f.lora), ("drafter", f.drafter)) if v]
+        for name, file in [*f.quants.items(), ("mmproj", f.mmproj), *extra]:
             out[f"{key}:{name}"] = (ROOT / "models" / f.dir / file.name, file)
     return out
 
