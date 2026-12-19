@@ -83,7 +83,7 @@ Linux 驱动没有 sysmem fallback，显存不够时分配直接失败、llama-s
 
 ## 换 llama.cpp 版本
 
-Linux：`tools/build_llamacpp.sh`（最新 release tag）或 `tools/build_llamacpp.sh b13502`。源码在 `~/Software/llama.cpp`，
+Linux：`tools/build_llamacpp.sh`（最新 release tag）或 `tools/build_llamacpp.sh b13504`。源码在 `~/Software/llama.cpp`，
 只编 sm_86（3090）和 sm_120a（5080），输出目录自带 cudart / cublas。需要 `cuda-toolkit-13-4 cmake ninja-build`。
 
 Windows：把 CUDA 版 zip 解压到 `llamacpp\` 下带 `b<build 号>` 的新子目录（cudart 单独的 zip 解压到同一目录）。
