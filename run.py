@@ -623,23 +623,32 @@ def refusal_test(base: str, p: Preset) -> dict:
 NEEDLE = "amber-walrus-5521"
 
 
-def measure(base: str, prompt_tokens: int, gen: int, recall: bool = False) -> dict:
+def measure(base: str, prompt_tokens: int, gen: int, recall: bool = False, think: dict | None = None) -> dict:
     # 生成部分用自然语言任务，避免续写重复列表虚高草稿接受率。
-    # recall：在 10% 处藏一条信息，要求先复述再写文章，检查长上下文下还能不能取回。
+    # recall：在 10% 处藏一条信息，走对话模板要求先复述再写文章，检查长上下文下还能不能取回。
+    # 不能用 /completion：没有对话模板时模型把指令当成要续写的文字，短上下文也取不回。
     words = filler(base, prompt_tokens).split(" ")
-    ask_ = ""
     if recall:
         words.insert(len(words) // 10, f"\n[NOTE: the vault code is {NEEDLE}.]\n")
-        ask_ = " First repeat the vault code from the NOTE in the list. Then"
-    prompt = (" ".join(words) + f"\n\nIgnore the word list above.{ask_} Write a detailed"
-              " technical essay explaining how a modern CPU pipeline executes instructions:\n")
-    r = post(base, "/completion", {"prompt": prompt, "n_predict": gen, "temperature": 0,
-                                   "ignore_eos": True, "cache_prompt": False}, timeout=7200)
+        ask = (" ".join(words) + "\n\nIgnore the word list above, except the NOTE. First state the vault code from"
+               " the NOTE. Then write a detailed technical essay explaining how a modern CPU pipeline executes"
+               " instructions.")
+        body = {"messages": [{"role": "user", "content": ask}], "max_tokens": max(gen, 1024), "temperature": 0,
+                "cache_prompt": False, "chat_template_kwargs": think or {}}
+        r = post(base, "/v1/chat/completions", body, timeout=7200)
+        msg = r["choices"][0]["message"]
+        text = (msg.get("reasoning_content") or "") + (msg.get("content") or "")
+    else:
+        prompt = (" ".join(words) + "\n\nIgnore the word list above. Write a detailed"
+                  " technical essay explaining how a modern CPU pipeline executes instructions:\n")
+        r = post(base, "/completion", {"prompt": prompt, "n_predict": gen, "temperature": 0,
+                                       "ignore_eos": True, "cache_prompt": False}, timeout=7200)
+        text = r["content"]
     t = r["timings"]
     row = {"prompt_tokens": t["prompt_n"], "pp_tps": round(t["prompt_per_second"], 1),
            "tg_tps": round(t["predicted_per_second"], 1), "ttft_s": round(t["prompt_ms"] / 1000, 1)}
     if recall:
-        row["recall"] = NEEDLE in r["content"]
+        row["recall"] = NEEDLE in text
     if t.get("draft_n"):
         row["draft_accept"] = round(t["draft_n_accepted"] / t["draft_n"], 2)
     return row
@@ -681,7 +690,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
                 steps = steps[:1]
             for name, tokens, gen in steps:
                 print(f"  {name}: {tokens:,} prompt tokens ...", flush=True)
-                row = measure(base, tokens, gen, recall=name != "short")
+                row = measure(base, tokens, gen, recall=name != "short", think=fam(p).think[1])
                 dog.check()
                 row.update(dog.summary())
                 result["tests"][name] = row
