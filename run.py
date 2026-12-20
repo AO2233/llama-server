@@ -572,7 +572,7 @@ def capability_tests(base: str, p: Preset) -> dict:
             if video := mp4_red_then_blue():
                 text = chat(base, [{"type": "input_video", "input_video": {"data": video}},
                                    {"type": "text", "text": "Which solid colors does this video show, in order? One sentence."}],
-                            think_off)["content"]
+                            think_off, max_tokens=1024)["content"] or ""   # 关思考也会先想一段，64 不够
                 low = text.lower()
                 tests["video"] = {"answer": text, "passed": -1 < low.find("red") < low.find("blue")}
             else:
@@ -687,7 +687,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
                 result["tests"][name] = row
                 save()
                 print(f"    pp {row['pp_tps']} tok/s  tg {row['tg_tps']} tok/s  TTFT {row['ttft_s']}s"
-                      f"  MTP接受率 {row.get('mtp_accept', '-')}  取回 {row.get('recall', '-')}"
+                      f"  草稿接受率 {row.get('draft_accept', '-')}  取回 {row.get('recall', '-')}"
                       f"  显存 {row['peak_gpu_used_mib']} MiB", flush=True)
             result["tests"]["refusal"] = row = refusal_test(base, p)
             print(f"  refusal: {row['answer']}", flush=True)

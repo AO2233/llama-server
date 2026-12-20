@@ -131,7 +131,7 @@ MUSE.presets.update({
                            "5080 单卡（3 bit + DFlash 草稿）", ubatch=256, draft_n=15),
     "muse-dual": Preset("muse", "3090+5080", "IQ4_XS", 800 * K, "q8_0", True, True, 25, 10,
                         "双卡工作（4 bit + 视觉 + DFlash 草稿）", split="40,12", vision_gpu=0, ubatch=256,
-                        draft_n=15, tested="2026-12-20 b13504 800K 6 路：短请求 pp 192 / tg 74 tok/s（未测填满）"),
+                        draft_n=15, tested="2026-12-20 b13504 bench --quick PASS：pp 555 / tg 142 tok/s（未测填满）"),
 })
 
 
