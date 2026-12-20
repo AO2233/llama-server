@@ -1,6 +1,3 @@
-# 本机 llama-server 启动 / 实测（Muse Glimmer 1.5 30B 破甲版）
-
-不依赖第三方包。Windows 和 Linux 共用同一个目录：模型、预设、`runs/` 通用，`run.py` 按平台自动挑 llama.cpp。
 
 ```
 llama-server/
