@@ -3,7 +3,7 @@
 
 数据来源：/slots（每个槽位的上下文、预填充、生成进度）、/metrics（处理中 / 排队、累计 token、
 MTP 接受率，需要 --metrics）、/props（模型、上下文、默认参数）、本机 TCP 连接（在线客户端）、
-nvidia-smi（显卡）、Windows 显存计数器（是否溢出到内存）。
+nvidia-smi（显卡）。
 
   python monitor.py                     # 默认 http://127.0.0.1:9080
   python monitor.py --port 9081
@@ -239,17 +239,11 @@ class Hardware(threading.Thread):
     def __init__(self) -> None:
         super().__init__(daemon=True)
         self.gpus: list[dict] = []
-        self.spill: dict | None = None
-        self.pid: int | None = None
         self.stop = threading.Event()
 
     def run(self) -> None:
-        last_spill = 0.0
         while not self.stop.is_set():
             self.gpus = query_gpus()
-            if WINDOWS and self.pid and time.monotonic() - last_spill > 5:
-                last_spill = time.monotonic()
-                self.spill = process_spill(self.pid)
             self.stop.wait(2)
 
 
@@ -278,16 +272,6 @@ def query_gpus() -> list[dict]:
                      "util": num(util), "used": num(used), "total": num(total), "power": num(pwr),
                      "plimit": num(plim), "temp": num(temp)})
     return gpus
-
-
-def process_spill(pid: int) -> dict | None:
-    """Windows WDDM 每进程显存计数器（和 run.py 的溢出判断一致）。"""
-    try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-        from run import windows_process_memory
-        return windows_process_memory(pid)
-    except Exception:
-        return None
 
 
 def find_server(port: int) -> psutil.Process | None:
@@ -445,7 +429,6 @@ class Collector:
         if s.proc is None or not s.proc.is_running():
             s.proc = find_server(self.port)
             s.flags = launch_flags(s.proc)
-            self.hw.pid = s.proc.pid if s.proc else None
             if s.proc:
                 try:
                     s.proc.cpu_percent(None)
@@ -771,10 +754,6 @@ def gpu_panel(s: State, hw: Hardware, width: int) -> Panel:
             info.append(f"   cpu {s.proc.cpu_percent(None):.0f}%", style=MUTED)
         except psutil.Error:
             pass
-        if hw.spill:
-            sh = hw.spill.get("shared_mib", 0)
-            info.append("   ")
-            info.append_text(chip("⚠ VRAM SPILL", "#1a1b26", RED) if sh > 1024 else T(("✓ ", GREEN), ("vram ok", MUTED)))
         body.append(info)
     return frame(Group(*body), "GPU", T((" core · vram · temp ", DIM)))
 
@@ -855,8 +834,6 @@ def main() -> int:
         deadline = time.monotonic() + 8
         while not c.hw.gpus and time.monotonic() < deadline:
             time.sleep(0.2)
-        if WINDOWS and c.s.proc:
-            c.hw.spill = process_spill(c.s.proc.pid)
         c.poll()
         con = Console(record=True, width=w, height=h, force_terminal=True, color_system="truecolor",
                       file=open(os.devnull, "w", encoding="utf-8"))

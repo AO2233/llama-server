@@ -40,9 +40,9 @@ python3 download.py muse            # 下载全部文件；muse:IQ4_XS muse:draf
 
 1. 固定 `-ngl all --fit off`：不会把层放到 CPU 上。
 2. 启动前按卡估算显存（权重 + KV + 视觉 + 草稿模型 + 计算缓冲），空闲显存不够就拒绝启动（`-f` 或菜单里确认后可强制）。
-3. 运行中只警告，不结束进程：Windows 下每 5 秒读 `GPU Process Memory\Shared Usage`，超过 1024 MiB 或比加载时
-   涨 256 MiB 就警告；解码速度低于预设的 `min_tg_full` 也警告（最多每分钟一次）。
-4. `bench` 另有速度门槛，低于预设下限或检测到溢出就判 FAIL。
+3. 溢出只从解码速度判断，运行中只警告，不结束进程：解码低于预设的 `min_tg_full` 就警告（最多每分钟一次）。
+   不看 `GPU Process Memory\Shared Usage`：CUDA 的锁页主机缓冲也算在里面，随上下文增长（800K 时约 1.9 GiB），会误报。
+4. `bench` 的速度门槛：短上下文低于 `min_tg`、填到 90% 低于 `min_tg_full` 就判 FAIL。
 
 Linux 驱动没有 sysmem fallback，显存不够时分配直接失败、llama-server 退出。脚本会清掉
 `GGML_CUDA_ENABLE_UNIFIED_MEMORY`（唯一能让 CUDA 用到内存的开关）。

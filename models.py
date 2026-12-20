@@ -36,7 +36,7 @@ class Preset:
     split: str = ""        # 双卡：-ts 的层数，顺序同 gpu，加起来等于 Family.layers
     vision_gpu: int = 0    # 双卡：视觉投影放在 gpu 里的第几张卡
     ubatch: int = 0        # -ub；0 = llama.cpp 默认 512。计算缓冲随 上下文 × ubatch 增长
-    slots: int = 1         # 并发槽位；>1 时所有槽位共用一个 KV 池，单个请求仍可用满整个上下文
+    slots: int = 6         # 并发槽位；>1 时所有槽位共用一个 KV 池，单个请求仍可用满整个上下文
     yarn: float = 0        # >1：用 YaRN 把原生上下文扩展这么多倍
     draft_kv: str = ""     # 草稿上下文的 KV 类型；"" = f16
     draft_ubatch: int = 0  # 草稿上下文的 ubatch
@@ -121,16 +121,17 @@ MUSE = Family(
     video=True,
     min_build=13494,   # #35153：Glimmer 1.5 视觉 / 视频
 )
-# 双卡：3090（扩展坞上，不接显示器）在前放 44 层 + 视觉；5080 只放 8 层 + 输出层 + 草稿模型，给桌面留空间。
-# 估算 512K q8_0：3090 21.2 GiB，5080 8.6 GiB。
+# 双卡：3090（扩展坞上，不接显示器）在前放 40 层 + 视觉；5080 放 12 层 + 输出层 + 草稿模型，给桌面留空间。
+# 1M 不行：3090 上视觉计算缓冲（1.4 GiB）分配失败。800K 实测（b13504，6 路）：3090 22.5 GiB、剩 1.8 GiB；
+# 5080 12.6 GiB（含桌面约 1.9）、剩 3.4 GiB。
 MUSE.presets.update({
     "muse-5080": Preset("muse", "5080", "IQ4_XS", 32 * K, "q8_0", False, False, 35, 25,
                         "5080 日用（4 bit，不带草稿；显示器要接核显）", ubatch=256),
     "muse-5080-q3": Preset("muse", "5080", "IQ3_S", 32 * K, "q8_0", False, True, 40, 25,
                            "5080 单卡（3 bit + DFlash 草稿）", ubatch=256, draft_n=15),
-    "muse-dual": Preset("muse", "3090+5080", "IQ4_XS", 512 * K, "q8_0", True, True, 25, 10,
-                        "双卡工作（4 bit + 视觉 + DFlash 草稿）", split="44,8", vision_gpu=0, ubatch=256,
-                        draft_n=15),
+    "muse-dual": Preset("muse", "3090+5080", "IQ4_XS", 800 * K, "q8_0", True, True, 25, 10,
+                        "双卡工作（4 bit + 视觉 + DFlash 草稿）", split="40,12", vision_gpu=0, ubatch=256,
+                        draft_n=15, tested="2026-12-20 b13504 800K 6 路：短请求 pp 192 / tg 74 tok/s（未测填满）"),
 })
 
 

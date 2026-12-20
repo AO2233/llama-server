@@ -2,9 +2,9 @@
 """本机 llama-server 启动 / 实测工具（RTX 3090 24G、RTX 5080 16G；单卡和双卡预设）。模型和预设在 models.py。
 
 原则：权重、KV、视觉投影全部放显存（-ngl all，不做 CPU offload）。启动前按卡估算显存；
-运行中每隔几秒读取进程显存，并从 llama-server 输出里取每个请求的解码速度。
-Windows 驱动把显存溢出到内存（sysmem fallback）或解码明显变慢时只打印警告，不结束进程。
-Linux 驱动没有 sysmem fallback（显存不够时分配直接失败），只记录进程显存。
+运行中从 llama-server 输出里取每个请求的解码速度，低于预设下限时只打印警告（多半是 Windows 驱动
+把显存溢出到了内存），不结束进程。Linux 驱动没有 sysmem fallback（显存不够时分配直接失败）。
+不看 WDDM 的 Shared Usage：CUDA 的锁页主机缓冲也算在里面，随上下文增长（800K 时约 1.9 GiB），会误报。
 
   python run.py run                  # 两步菜单：选模型 -> 选预设（回车启动，e 调参）
   python run.py run muse-dual        # 直接启动预设
@@ -45,9 +45,6 @@ LAST_CHOICE = RUNS / "last-choice.json"
 MIB = 1024 * 1024
 
 KV_BYTES_PER_ELEM = {"f16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32}
-# 进程共享内存（WDDM Shared Usage）：正常约 130～430 MiB（锁页缓冲），实测溢出时 3.3 GiB。
-SPILL_ABS_MIB = 1024
-SPILL_GROWTH_MIB = 256
 # WDDM 在显存没完全满时就开始溢出：128K 实测剩 466 MiB 时已溢出。
 PREFLIGHT_MARGIN_MIB = 768
 # 3090 的功率上限固定为默认值的 75%（350 W -> 262 W）。Linux 用 tools/install_power_limit.sh 设置。
@@ -115,40 +112,6 @@ def llama_devices(gpus: list[dict]) -> list[str]:
         raise SystemExit(f"llama-server --list-devices 里找不到所需显卡：{names}") from None
 
 
-def process_gpu_memory(pid: int) -> dict | None:
-    return windows_process_memory(pid) if WINDOWS else linux_process_memory(pid)
-
-
-def linux_process_memory(pid: int) -> dict | None:
-    """Linux 驱动不会把显存换到内存，shared 恒为 0；只记录进程的专用显存。"""
-    out = subprocess.run(
-        ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
-        capture_output=True, text=True, check=False).stdout
-    used = [int(parts[1]) for parts in ([x.strip() for x in line.split(",")] for line in out.splitlines())
-            if len(parts) == 2 and parts[0] == str(pid) and parts[1].isdigit()]
-    return {"dedicated_mib": sum(used), "shared_mib": 0} if used else None   # 双卡时每张卡一行
-
-
-def windows_process_memory(pid: int) -> dict | None:
-    """读取 Windows WDDM 的每进程显存计数器；Shared Usage 增长即溢出到内存（monitor.py 也用）。"""
-    ps = ("$c = '\\GPU Process Memory(pid_%d_*)\\'; "
-          "(Get-Counter -Counter ($c + 'Dedicated Usage'), ($c + 'Shared Usage') -ErrorAction Stop)"
-          ".CounterSamples | ForEach-Object { $_.InstanceName + '|' + $_.Path.Split('\\')[-1] + '|'"
-          " + [int64]$_.CookedValue }") % pid
-    proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
-                          capture_output=True, text=True, check=False)
-    rows: dict[str, dict] = {}
-    for line in proc.stdout.splitlines():
-        parts = line.strip().split("|")
-        if len(parts) == 3:
-            kind = "dedicated" if parts[1].startswith("dedicated") else "shared"
-            rows.setdefault(parts[0], {})[kind] = int(parts[2]) // MIB
-    if not rows:
-        return None
-    gpu = max(rows.values(), key=lambda r: r.get("dedicated", 0))
-    return {"dedicated_mib": gpu.get("dedicated", 0), "shared_mib": gpu.get("shared", 0)}
-
-
 def warn(msg: str) -> None:
     print(f"\n\x1b[33m[警告] {msg}\x1b[0m", file=sys.stderr, flush=True)
 
@@ -159,67 +122,38 @@ EVAL_LINE = re.compile(r"(?<!prompt )eval time =\s*[\d.]+ ms /\s*(\d+) tokens .*
 
 
 class Watchdog:
-    """周期检查显存是否溢出到内存，以及解码速度是否异常下滑。只警告，不结束 llama-server。"""
+    """溢出只看解码速度：低于该配置的正常下限就警告（多半是显存溢出到了内存）。另记每张卡的显存峰值。
+    只警告，不结束 llama-server。"""
 
     def __init__(self, proc: subprocess.Popen, gpus: list[dict], interval: float = 5, min_tg: float = 0) -> None:
         self.proc, self.interval, self.min_tg = proc, interval, min_tg
         self.gpu_ids = [g["index"] for g in gpus]
         self.stop = threading.Event()
-        self.spilled: str | None = None
-        self.warned_shared = 0               # 上次警告时的共享内存；再涨 SPILL_GROWTH_MIB 才再警告
         self.last_speed_warn = 0.0
-        self.baseline: int | None = None     # 加载完成后第一次读到的共享内存
-        self.peak_shared = self.peak_dedicated = 0
         self.peak_used = [0] * len(gpus)     # 每张卡的整卡占用峰值
-        self.counter_ok = False
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def note_line(self, line: str) -> None:
-        """从 llama-server 的输出里取每个请求的解码速度；明显低于该配置的正常下限就警告（最多每分钟一次）。"""
+        """从 llama-server 的输出里取每个请求的解码速度；低于下限就警告（最多每分钟一次）。"""
         m = EVAL_LINE.search(line)
         if not m or int(m.group(1)) < 16 or not self.min_tg:
             return
         tps = float(m.group(2))
         if tps < self.min_tg and time.monotonic() - self.last_speed_warn > 60:
             self.last_speed_warn = time.monotonic()
-            mem = f"，当前共享内存 {self.peak_shared} MiB" if self.counter_ok else ""
-            warn(f"解码只有 {tps:.1f} tok/s，低于这个配置填满上下文时的正常下限 {self.min_tg:g} tok/s{mem}。"
+            warn(f"解码只有 {tps:.1f} tok/s，低于这个配置填满上下文时的正常下限 {self.min_tg:g} tok/s。"
                  "多半是显存溢出到了内存：关掉占显存的程序，或换小一点的上下文 / 3 bit 模型。")
 
     def check(self) -> None:
-        mem = process_gpu_memory(self.proc.pid)
-        if mem:
-            self.counter_ok = True
-            self.peak_shared = max(self.peak_shared, mem["shared_mib"])
-            self.peak_dedicated = max(self.peak_dedicated, mem["dedicated_mib"])
         now = {g["index"]: g for g in all_gpus()}
-        infos = [now[i] for i in self.gpu_ids]
-        self.peak_used = [max(peak, g["used_mib"]) for peak, g in zip(self.peak_used, infos)]
-        full = [g for g in infos if g["used_mib"] >= g["total_mib"] - 128]
-        if mem and self.baseline is None:
-            self.baseline = mem["shared_mib"]
-        if mem and mem["shared_mib"] > SPILL_ABS_MIB:
-            self.spilled = f"共享内存 {mem['shared_mib']} MiB > {SPILL_ABS_MIB} MiB"
-        elif mem and mem["shared_mib"] - self.baseline > SPILL_GROWTH_MIB:
-            self.spilled = (f"共享内存从加载时 {self.baseline} MiB 增长到 {mem['shared_mib']} MiB"
-                            f"（> +{SPILL_GROWTH_MIB} MiB）")
-        elif not mem and full:
-            self.spilled = f"显存已满（{full[0]['used_mib']}/{full[0]['total_mib']} MiB），无法读取计数器"
-        shared = mem["shared_mib"] if mem else 0
-        if self.spilled and self.proc.poll() is None and (not self.warned_shared or
-                                                          shared - self.warned_shared > SPILL_GROWTH_MIB):
-            self.warned_shared = max(shared, 1)
-            warn(f"显存溢出到内存：{self.spilled}。服务继续运行，但速度会大幅下降。")
+        self.peak_used = [max(peak, now[i]["used_mib"]) for peak, i in zip(self.peak_used, self.gpu_ids)]
 
     def _run(self) -> None:
         while not self.stop.wait(self.interval) and self.proc.poll() is None:
             self.check()
 
     def summary(self) -> dict:
-        return {"baseline_shared_mib": self.baseline, "peak_shared_mib": self.peak_shared,
-                "peak_dedicated_mib": self.peak_dedicated,
-                "peak_gpu_used_mib": self.peak_used[0] if len(self.peak_used) == 1 else self.peak_used,
-                "counter_ok": self.counter_ok, "spilled": self.spilled}
+        return {"peak_gpu_used_mib": self.peak_used[0] if len(self.peak_used) == 1 else self.peak_used}
 
 
 # ---------------------------------------------------------------- preset -> command
@@ -547,8 +481,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     try:
         wait_healthy(proc, f"http://127.0.0.1:{args.port}")
         dog.check()
-        print(f"\n[显存监控] 已加载：专用显存 {dog.peak_dedicated} MiB，共享 {dog.peak_shared} MiB。"
-              f"溢出到内存或解码明显变慢时会在这里警告。 http://{args.host}:{args.port}", flush=True)
+        used = " + ".join(str(x) for x in dog.peak_used)
+        print(f"\n[监控] 已加载：显存 {used} MiB。解码低于 {p.min_tg_full:g} tok/s 时会在这里警告。"
+              f" http://{args.host}:{args.port}", flush=True)
         dog.thread.start()
         proc.wait()
     except KeyboardInterrupt:
@@ -745,8 +680,6 @@ def cmd_bench(args: argparse.Namespace) -> int:
             if args.quick:
                 steps = steps[:1]
             for name, tokens, gen in steps:
-                if dog.spilled:
-                    break
                 print(f"  {name}: {tokens:,} prompt tokens ...", flush=True)
                 row = measure(base, tokens, gen, recall=name != "short")
                 dog.check()
@@ -756,33 +689,29 @@ def cmd_bench(args: argparse.Namespace) -> int:
                 print(f"    pp {row['pp_tps']} tok/s  tg {row['tg_tps']} tok/s  TTFT {row['ttft_s']}s"
                       f"  MTP接受率 {row.get('mtp_accept', '-')}  取回 {row.get('recall', '-')}"
                       f"  显存 {row['peak_gpu_used_mib']} MiB", flush=True)
-            if not dog.spilled:
-                result["tests"]["refusal"] = row = refusal_test(base, p)
-                print(f"  refusal: {row['answer']}", flush=True)
-                for name, row in capability_tests(base, p).items():
-                    result["tests"][name] = row
-                    print(f"  {name}: {'通过' if row['passed'] else '失败'} — {row['answer'].strip()}", flush=True)
+            result["tests"]["refusal"] = row = refusal_test(base, p)
+            print(f"  refusal: {row['answer']}", flush=True)
+            for name, row in capability_tests(base, p).items():
+                result["tests"][name] = row
+                print(f"  {name}: {'通过' if row['passed'] else '失败'} — {row['answer'].strip()}", flush=True)
         except Exception as exc:  # noqa: BLE001 - 任何失败都要落盘
-            result["error"] = dog.spilled or repr(exc)
+            result["error"] = repr(exc)
         finally:
             dog.stop.set()
             stop(proc)
 
     tests = result["tests"]
     fails = []
-    if dog.spilled:
-        fails.append(f"溢出到内存：{dog.spilled}")
-    if "error" in result and not dog.spilled:
+    if "error" in result:
         fails.append(result["error"])
+    # 溢出只从解码速度判断
     if "short" in tests and tests["short"]["tg_tps"] < p.min_tg:
-        fails.append(f"短上下文 decode {tests['short']['tg_tps']} < {p.min_tg} tok/s")
+        fails.append(f"短上下文 decode {tests['short']['tg_tps']} < {p.min_tg} tok/s（多半溢出）")
     if "fill90" in tests and tests["fill90"]["tg_tps"] < p.min_tg_full:
-        fails.append(f"90% 上下文 decode {tests['fill90']['tg_tps']} < {p.min_tg_full} tok/s")
+        fails.append(f"90% 上下文 decode {tests['fill90']['tg_tps']} < {p.min_tg_full} tok/s（多半溢出）")
     fails += [f"{name}：长上下文里的信息没取回" for name, row in tests.items() if row.get("recall") is False]
     fails += [f"{name} 能力测试失败" for name in ("vision", "video", "thinking", "tools", "refusal")
               if name in tests and not tests[name]["passed"]]
-    if not dog.counter_ok:
-        fails.append("无法读取进程显存，不能证明没有溢出")
     result.update(dog.summary(), verdict="PASS" if not fails else "FAIL", failures=fails)
     save()
     print(f"\n{label}: {result['verdict']}" + ("" if not fails else " — " + "；".join(fails)))
@@ -1196,7 +1125,7 @@ def main(argv: list[str] | None = None) -> int:
     chk = sub.add_parser("check", help="每个预设加载一次、发一条短请求（快速冒烟测试）")
     chk.set_defaults(fn=cmd_check)
     chk.add_argument("presets", nargs="*", metavar="PRESET", help="省略 = 全部")
-    run = sub.add_parser("run", help="启动 llama-server（溢出到内存 / 解码变慢时警告）")
+    run = sub.add_parser("run", help="启动 llama-server（解码变慢时警告）")
     run.set_defaults(fn=cmd_run)
     bench = sub.add_parser("bench", help="实测 prefill / decode、长上下文取回、各项能力")
     bench.set_defaults(fn=cmd_bench)
